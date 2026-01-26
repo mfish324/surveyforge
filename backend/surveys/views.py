@@ -1,4 +1,6 @@
 import csv
+import json
+import io
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.db.models import Count
@@ -7,8 +9,9 @@ from rest_framework.decorators import action
 from rest_framework.response import Response as DRFResponse
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.views import APIView
+from rest_framework.parsers import MultiPartParser, FormParser
 
-from .models import Survey, Question, Response, Answer
+from .models import Survey, Question, Choice, Response, Answer
 from .serializers import (
     SurveyListSerializer,
     SurveyDetailSerializer,
@@ -130,6 +133,142 @@ class SurveyViewSet(viewsets.ModelViewSet):
             writer.writerow(row)
 
         return response
+
+    @action(detail=False, methods=['post'], parser_classes=[MultiPartParser, FormParser])
+    def import_survey(self, request):
+        """Import a survey from CSV or JSON file."""
+        if 'file' not in request.FILES:
+            return DRFResponse(
+                {'error': 'No file provided'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        uploaded_file = request.FILES['file']
+        filename = uploaded_file.name.lower()
+
+        try:
+            if filename.endswith('.json'):
+                return self._import_json(request, uploaded_file)
+            elif filename.endswith('.csv'):
+                return self._import_csv(request, uploaded_file)
+            else:
+                return DRFResponse(
+                    {'error': 'Unsupported file format. Use .csv or .json'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        except Exception as e:
+            return DRFResponse(
+                {'error': f'Import failed: {str(e)}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+    def _import_json(self, request, uploaded_file):
+        """Import survey from JSON format."""
+        content = uploaded_file.read().decode('utf-8')
+        data = json.loads(content)
+
+        title = data.get('title', 'Imported Survey')
+        description = data.get('description', '')
+
+        survey = Survey.objects.create(
+            owner=request.user,
+            title=title,
+            description=description
+        )
+
+        questions_data = data.get('questions', [])
+        for order, q_data in enumerate(questions_data):
+            question_type = q_data.get('type', 'short_text')
+            valid_types = [t[0] for t in Question.QUESTION_TYPES]
+            if question_type not in valid_types:
+                question_type = 'short_text'
+
+            question = Question.objects.create(
+                survey=survey,
+                text=q_data.get('text', q_data.get('question', '')),
+                question_type=question_type,
+                is_required=q_data.get('required', False),
+                order=order,
+                settings=q_data.get('settings', {})
+            )
+
+            choices = q_data.get('choices', [])
+            for choice_order, choice_text in enumerate(choices):
+                Choice.objects.create(
+                    question=question,
+                    text=choice_text,
+                    order=choice_order
+                )
+
+        return DRFResponse({
+            'status': 'imported',
+            'id': str(survey.id),
+            'title': survey.title,
+            'question_count': len(questions_data)
+        }, status=status.HTTP_201_CREATED)
+
+    def _import_csv(self, request, uploaded_file):
+        """Import survey from CSV format.
+
+        Expected CSV format:
+        question,type,required,choices
+        "What is your name?",short_text,true,
+        "Pick a color",single_choice,false,"Red|Green|Blue"
+        """
+        content = uploaded_file.read().decode('utf-8')
+        reader = csv.DictReader(io.StringIO(content))
+
+        # Get survey title from filename or use default
+        filename = uploaded_file.name
+        title = filename.rsplit('.', 1)[0] if '.' in filename else filename
+        title = request.data.get('title', title)
+
+        survey = Survey.objects.create(
+            owner=request.user,
+            title=title,
+            description=request.data.get('description', '')
+        )
+
+        question_count = 0
+        for order, row in enumerate(reader):
+            question_text = row.get('question', row.get('text', '')).strip()
+            if not question_text:
+                continue
+
+            question_type = row.get('type', 'short_text').strip().lower()
+            valid_types = [t[0] for t in Question.QUESTION_TYPES]
+            if question_type not in valid_types:
+                question_type = 'short_text'
+
+            required_str = row.get('required', 'false').strip().lower()
+            is_required = required_str in ('true', '1', 'yes')
+
+            question = Question.objects.create(
+                survey=survey,
+                text=question_text,
+                question_type=question_type,
+                is_required=is_required,
+                order=order
+            )
+
+            choices_str = row.get('choices', '').strip()
+            if choices_str and question_type in ('single_choice', 'multiple_choice'):
+                choices = [c.strip() for c in choices_str.split('|') if c.strip()]
+                for choice_order, choice_text in enumerate(choices):
+                    Choice.objects.create(
+                        question=question,
+                        text=choice_text,
+                        order=choice_order
+                    )
+
+            question_count += 1
+
+        return DRFResponse({
+            'status': 'imported',
+            'id': str(survey.id),
+            'title': survey.title,
+            'question_count': question_count
+        }, status=status.HTTP_201_CREATED)
 
 
 class QuestionViewSet(viewsets.ModelViewSet):

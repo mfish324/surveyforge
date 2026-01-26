@@ -29,6 +29,14 @@ export const updateSurvey = (id, data) => api.patch(`/surveys/${id}/`, data);
 export const deleteSurvey = (id) => api.delete(`/surveys/${id}/`);
 export const publishSurvey = (id) => api.post(`/surveys/${id}/publish/`);
 export const unpublishSurvey = (id) => api.post(`/surveys/${id}/unpublish/`);
+export const importSurvey = (file, title) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (title) formData.append('title', title);
+  return api.post('/surveys/import_survey/', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  });
+};
 
 // Responses API
 export const getSurveyResponses = (id) => api.get(`/surveys/${id}/responses/`);
@@ -38,5 +46,10 @@ export const exportSurveyCSV = (id) => api.get(`/surveys/${id}/export/`, { respo
 // Public API
 export const getPublicSurvey = (id) => api.get(`/public/surveys/${id}/`);
 export const submitResponse = (id, data) => api.post(`/public/surveys/${id}/submit/`, data);
+
+// Auth API
+export const login = (username, password) => api.post('/auth/login/', { username, password });
+export const logout = () => api.post('/auth/logout/');
+export const getCurrentUser = () => api.get('/auth/me/');
 
 export default api;
