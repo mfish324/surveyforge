@@ -37,14 +37,20 @@ cd frontend && npm test
 - **surveys/**: Main app containing all survey logic
   - `models.py`: Survey, Question, Choice, Response, Answer (all use UUIDs as primary keys)
   - `serializers.py`: DRF serializers with nested question/choice handling
-  - `views.py`: ViewSets for authenticated CRUD, plus public endpoints for survey-taking
+  - `views.py`: ViewSets for authenticated CRUD, survey import, plus public endpoints
+  - `auth_views.py`: Login, logout, and current user endpoints
+  - `authentication.py`: Custom session authentication class
   - `urls.py`: Uses drf-nested-routers for `/surveys/{id}/questions/` pattern
+  - `tests.py`: Auth and import tests
 
 ### Frontend (`/frontend/src`)
-- **App.js**: React Router setup with 4 routes
+- **App.js**: React Router setup with protected and public routes
 - **api.js**: Axios client with CSRF token handling, all API functions exported
+- **AuthContext.js**: React context for user state, login/logout functions
+- **ProtectedRoute.js**: Wrapper that redirects unauthenticated users to login
 - **pages/**: Main views
-  - `SurveyList.js`: Dashboard with survey cards, create modal
+  - `Login.js`: Authentication form
+  - `SurveyList.js`: Dashboard with survey cards, create/import modals
   - `SurveyBuilder.js`: Edit survey with drag-and-drop questions (@dnd-kit)
   - `SurveyResponses.js`: Analytics view and individual response table
   - `PublicSurvey.js`: Public-facing survey form (no auth required)
@@ -56,6 +62,32 @@ cd frontend && npm test
 - Text-based answers use `Answer.text_value`
 - Frontend uses session authentication with CSRF tokens
 - Public survey endpoints (`/api/public/`) require no authentication
+
+### Authentication
+- Session-based auth with endpoints at `/api/auth/login/`, `/api/auth/logout/`, `/api/auth/me/`
+- Frontend uses AuthContext for state management, ProtectedRoute for guarding routes
+- Login redirects to `/`, logout redirects to `/login`
+
+### Survey Import
+Import surveys via `POST /api/surveys/import_survey/` with multipart file upload.
+
+**CSV format:**
+```csv
+question,type,required,choices
+"Your name?",short_text,true,
+"Pick a color",single_choice,false,"Red|Green|Blue"
+```
+
+**JSON format:**
+```json
+{
+  "title": "My Survey",
+  "questions": [
+    {"text": "Your name?", "type": "short_text", "required": true},
+    {"text": "Color?", "type": "single_choice", "choices": ["Red", "Green", "Blue"]}
+  ]
+}
+```
 
 ## Code Style
 
